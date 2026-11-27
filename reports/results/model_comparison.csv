@@ -1,0 +1,4 @@
+,Model,Accuracy,Precision,Recall (DR),F1-Score,FAR
+decision_tree,decision_tree,0.751,0.7981,0.751,0.7051,0.1475
+random_forest,random_forest,0.7454,0.8182,0.7454,0.6987,0.1553
+xgboost,xgboost,0.7686,0.8258,0.7686,0.7288,0.1594
