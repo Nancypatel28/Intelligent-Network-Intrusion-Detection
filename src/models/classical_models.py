@@ -12,7 +12,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.svm import SVC
 from sklearn.neighbors import KNeighborsClassifier
-from sklearn.model_selection import cross_val_score, GridSearchCV
+from sklearn.model_selection import cross_val_score, GridSearchCV, RandomizedSearchCV
 from src.utils.config import MODEL_PARAMS, MODELS_DIR, RANDOM_STATE, CV_FOLDS
 
 logger = logging.getLogger(__name__)
@@ -133,6 +133,29 @@ class ClassicalModels:
         logger.info(f"Best CV score: {gs.best_score_:.4f}")
         self.models[name] = gs.best_estimator_
         return gs.best_estimator_
+
+    def randomized_search_tune(self, name: str, X_train, y_train,
+                               param_distributions: dict, n_iter: int = 8) -> dict:
+        """
+        RandomizedSearchCV hyperparameter tuning.
+
+        Returns:
+            dict with best_estimator, best_params, best_score.
+        """
+        model = self.MODEL_MAP[name]()
+        rs = RandomizedSearchCV(
+            model, param_distributions,
+            n_iter=n_iter, cv=3, scoring="f1_weighted",
+            n_jobs=-1, random_state=RANDOM_STATE,
+        )
+        rs.fit(X_train, y_train)
+        self.models[name] = rs.best_estimator_
+        self.trained[name] = True
+        return {
+            "best_estimator": rs.best_estimator_,
+            "best_params": rs.best_params_,
+            "best_score": round(float(rs.best_score_), 4),
+        }
 
     def save_model(self, name: str, path: str = None):
         """Serialize model to disk using joblib."""

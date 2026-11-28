@@ -40,6 +40,10 @@ models/saved/*.joblib
 .DS_Store
 Thumbs.db
 
+# Runtime Audit DB & nested clones
+reports/*.db
+Intelligent-Network-Intrusion-Detection/
+
 # Reports/Outputs (optional - comment out to track)
 # reports/figures/
 # reports/results/
