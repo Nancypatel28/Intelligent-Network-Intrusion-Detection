@@ -12,10 +12,11 @@ from sklearn.ensemble import RandomForestClassifier
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from src.utils.mitre_mapping import get_mitre_info, check_ip_reputation
+from src.utils.mitre_mapping import get_mitre_info, get_mitre_matrix_summary, check_ip_reputation
 from src.utils.audit_db import (
     init_db, verify_login, log_event, get_audit_logs,
     block_ip, unblock_ip, get_blocked_ips,
+    create_user, list_users, update_user_role, delete_user, ROLE_PERMISSIONS,
 )
 from src.utils.dns_tls_inspector import (
     inspect_domain_dga,
@@ -27,12 +28,17 @@ def test_mitre_mapping():
     dos = get_mitre_info("DoS")
     assert dos["technique_id"] == "T1498"
     assert dos["severity"] == "CRITICAL"
+    assert "attack.mitre.org" in dos["url"]
 
     probe = get_mitre_info("PortScan")
     assert probe["technique_id"] == "T1046"
 
     normal = get_mitre_info("Normal")
     assert normal["technique_id"] == "N/A"
+
+    matrix = get_mitre_matrix_summary()
+    assert len(matrix) == 8
+    assert matrix[0]["tactic_id"] == "TA0043"
 
 
 def test_ip_reputation_offline():
@@ -52,19 +58,37 @@ def test_audit_db_and_rbac(tmp_path):
     db_file = str(tmp_path / "test_audit.db")
     init_db(db_file)
 
-    ok_admin, role_a = verify_login("admin", "admin123")
-    assert ok_admin is True and role_a == "Admin"
+    ok_admin, role_a = verify_login("admin", "admin123", db_path=db_file)
+    assert ok_admin is True and role_a == "L3 Admin"
 
-    ok_analyst, role_s = verify_login("analyst", "analyst123")
-    assert ok_analyst is True and role_s == "SOC Analyst"
+    ok_resp, role_r = verify_login("responder", "resp123", db_path=db_file)
+    assert ok_resp is True and role_r == "L2 Responder"
 
-    bad_ok, _ = verify_login("admin", "wrong")
+    ok_analyst, role_s = verify_login("analyst", "analyst123", db_path=db_file)
+    assert ok_analyst is True and role_s == "L1 Analyst"
+
+    assert len(ROLE_PERMISSIONS["L1 Analyst"]["pages"]) < len(ROLE_PERMISSIONS["L2 Responder"]["pages"])
+    assert len(ROLE_PERMISSIONS["L2 Responder"]["pages"]) < len(ROLE_PERMISSIONS["L3 Admin"]["pages"])
+
+    ok_c, _ = create_user("nancy", "pass123", "L2 Responder", db_path=db_file)
+    assert ok_c is True
+    assert "nancy" in list_users(db_path=db_file)["username"].values
+
+    ok_u, _ = update_user_role("nancy", "L3 Admin", db_path=db_file)
+    assert ok_u is True
+    _, new_role = verify_login("nancy", "pass123", db_path=db_file)
+    assert new_role == "L3 Admin"
+
+    ok_d, _ = delete_user("nancy", db_path=db_file)
+    assert ok_d is True
+
+    bad_ok, _ = verify_login("admin", "wrong", db_path=db_file)
     assert bad_ok is False
 
     log_event("admin", "PREDICTION", source_ip="10.0.0.5", prediction="DoS",
               confidence=0.98, mitre_id="T1498", action_taken="ALERT", db_path=db_file)
     logs = get_audit_logs(limit=10, db_path=db_file)
-    assert len(logs) == 1
+    assert len(logs) == 4
     assert logs.loc[0, "prediction"] == "DoS"
 
     block_ip("185.23.44.12", "DDoS", blocked_by="admin", db_path=db_file)
